@@ -25,6 +25,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 MAX_SITEMAP_BYTES = 50 * 1024 * 1024  # 50 MB uncompressed limit
@@ -35,7 +36,7 @@ VALID_SITEMAP_NS = {
     "https://www.sitemaps.org/schemas/sitemap/0.9",
 }
 ISO_DATE_RE = re.compile(
-    r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$"
+    r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:[0-5]\d)?)?$"
 )
 
 
@@ -453,10 +454,15 @@ def diagnose_sitemap_bytes(
         lm_el = entry.find(lastmod_tag)
         if lm_el is not None and lm_el.text and lm_el.text.strip():
             lm_val = lm_el.text.strip()
-            if not ISO_DATE_RE.match(lm_val):
+            if not ISO_DATE_RE.fullmatch(lm_val):
+                invalid_lastmods.append(lm_val)
+                continue
+            try:
+                parsed_date = datetime.fromisoformat(lm_val.replace("Z", "+00:00"))
+            except ValueError:
                 invalid_lastmods.append(lm_val)
             else:
-                lastmod_dates.append(lm_val[:10])
+                lastmod_dates.append(parsed_date.date().isoformat())
 
     # 1-level recursion for <sitemapindex>
     if is_index:

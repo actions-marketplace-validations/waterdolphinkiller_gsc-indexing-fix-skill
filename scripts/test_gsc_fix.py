@@ -230,6 +230,30 @@ class TestGscIndexingFixV2(unittest.TestCase):
         warns = {c["code"] for c in res["checks"] if c["status"] == "WARN"}
         self.assertIn("SAME_DAY_LASTMOD", warns)
 
+    def test_invalid_lastmod_calendar(self) -> None:
+        path = Path(self.tmp) / "sitemap.xml"
+
+        def warnings(value, count=1):
+            entries = "".join(
+                f"<url><loc>https://example.org/{i}</loc><lastmod>{value}</lastmod></url>"
+                for i in range(count)
+            )
+            path.write_text(
+                f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</urlset>',
+                encoding="utf-8",
+            )
+            report = sitemap_doctor.diagnose_local_sitemap(str(path), "https://example.org")
+            self.assertEqual(report["fail_count"], 0)
+            return {c["code"] for c in report["checks"] if c["status"] == "WARN"}
+
+        for value in ("2025-02-31", "2025-02-29", "2024-02-29T25:00:00Z", "2024-02-29T09:30+01:60"):
+            with self.subTest(value=value):
+                self.assertIn("LASTMOD_FORMAT", warnings(value))
+        for value in ("2024-02-29", "2024-02-29T01:02:03Z", "2024-02-29T12:30:01.1+08:00"):
+            with self.subTest(value=value):
+                self.assertNotIn("LASTMOD_FORMAT", warnings(value))
+        self.assertNotIn("SAME_DAY_LASTMOD", warnings("2025-02-31", 6))
+
     def test_07_sitemap_unescaped_ampersand_detected(self) -> None:
         xml = b'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://example.com/?a=1&b=2</loc></url></urlset>'
         res = sitemap_doctor.diagnose_sitemap_bytes(xml, "sitemap.xml")
