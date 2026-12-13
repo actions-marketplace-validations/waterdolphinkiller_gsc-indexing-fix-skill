@@ -1,0 +1,36 @@
+# gsc-indexing-fix-skill — Complete Technical & GEO Reference (v2.2)
+
+Canonical URL: https://waterdolphinkiller.github.io/gsc-indexing-fix-skill/
+Repository: https://github.com/waterdolphinkiller/gsc-indexing-fix-skill
+License: MIT | Runtime: Python 3.8+ Standard Library Only (Zero pip install, Zero OAuth)
+
+## Problem Statement
+
+When indie developers, technical writers, or small teams launch a static site or SaaS landing page, Google Search Console frequently stalls with `Sitemap couldn't fetch` or `Discovered - currently not indexed`. Existing Search Console MCP servers require 20-40 minutes of Google Cloud OAuth2 configuration and only read API reports without fixing local repository files.
+
+`gsc-indexing-fix-skill` closes the loop locally: it inspects raw bytes, HTML link graphs, and exported GSC `Table.csv` files, then deterministically repairs `sitemap.xml`, `robots.txt`, canonical tags, and zero-inlink orphan pages.
+
+## 12-Error Decision Matrix
+
+| GSC Error Status | CLI Slug (`--error`) | Fix Needed? | Root Cause & Deterministic Fix |
+| --- | --- | --- | --- |
+| Sitemap couldn't fetch | `sitemap-couldnt-fetch` | Depends on verdict | Check UTF-8 BOM, SPA HTML fallback, RFC 9309 `robots.txt`, `<sitemapindex>` children, mixed hosts. If 0 blockers, test Live URL and submit `sitemap.xml?v=1`. |
+| Discovered - currently not indexed | `discovered-not-indexed` | Yes (key pages) | Never crawled. Fix 0-inlink orphan pages (`--fix --generate-html-sitemap`), remove junk/redirects from sitemap, link from indexed hubs. |
+| Crawled - currently not indexed | `crawled-not-indexed` | Yes (key pages) | Crawled & held back. Fix empty JS shells, Soft 404s, >2 MB HTML truncation, thin <250-word pages, or >=75% near-duplicates. |
+| Duplicate without user-selected canonical | `duplicate-no-canonical` | Yes | Inject strict self-referencing `https://` canonical tags (`--fix`). |
+| Duplicate, Google chose different canonical | `google-chose-different-canonical` | Yes | Align HTML canonical, sitemap `<loc>`, internal links, and trailing slashes. |
+| Alternate page with proper canonical tag | `alternate-canonical` | Usually No | Expected for UTM parameters or intentional alternates pointing to a canonical URL. |
+| Page with redirect | `page-with-redirect` | Only if in sitemap | Strip redirecting URLs from `sitemap.xml` and update internal links. |
+| Excluded by 'noindex' tag | `excluded-noindex` | Only if accidental | Remove staging `noindex` on target pages; strip intentional `noindex` from `sitemap.xml`. |
+| Blocked by robots.txt | `blocked-robots` | Only if accidental | Remove `Disallow: /`, `Disallow: /*`, or accidental directory blocks. |
+| Soft 404 | `soft-404` | Yes | Replace "coming soon" / "not found" thin 200 OK pages with real content or true HTTP 404. |
+| Not found (404) | `not-found-404` | Only self-caused | Fix broken internal links and stale sitemap entries; ignore external junk 404s. |
+| Sitemap contains URLs blocked by robots.txt | `sitemap-blocked-robots` | Yes | Unblock the path in `robots.txt` or remove the URL from `sitemap.xml`. |
+
+## Command Reference
+
+- Live sitemap check: `python scripts/gsc_fix.py --sitemap https://yourdomain.com/sitemap.xml`
+- Exported CSV triage: `python scripts/gsc_fix.py --root ./docs --gsc-csv ./Table.csv --error discovered-not-indexed`
+- Non-destructive preview: `python scripts/gsc_fix.py --root ./docs --fix --dry-run`
+- Idempotent auto-fix + orphan hub: `python scripts/gsc_fix.py --root ./docs --fix --generate-html-sitemap`
+- Shareable Markdown card: `python scripts/gsc_fix.py --root ./docs --fix --share-card`

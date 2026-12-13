@@ -1,0 +1,91 @@
+name: "GSC Indexing Fix Gate"
+description: "Zero-OAuth, zero-dependency Google Search Console indexing & sitemap quality gate for CI/CD."
+author: "waterdolphinkiller"
+branding:
+  icon: "search"
+  color: "green"
+
+inputs:
+  root:
+    description: "Path to the published site root (auto-detected if omitted)."
+    required: false
+    default: ""
+  base-url:
+    description: "Canonical site base URL (e.g. https://example.com)."
+    required: false
+    default: ""
+  fail-on:
+    description: "Exit code gate: blocker (default), warning, or none."
+    required: false
+    default: "blocker"
+  output:
+    description: "Output format: github (default in CI), text, json, or sarif."
+    required: false
+    default: "github"
+  check-live-urls:
+    description: "Probe live URLs for X-Robots-Tag: noindex, redirect chains, and non-200 codes."
+    required: false
+    default: "false"
+  fix:
+    description: "Run deterministic --fix (sitemap.xml, robots.txt, canonicals) during workflow."
+    required: false
+    default: "false"
+
+outputs:
+  report-json:
+    description: "Full JSON audit report."
+    value: ${{ steps.audit.outputs.report_json }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run GSC Indexing Fix Gate
+      id: audit
+      shell: bash
+      run: |
+        COMMON_ARGS=(--fail-on "${{ inputs.fail-on }}")
+        if [ -n "${{ inputs.root }}" ]; then
+          COMMON_ARGS+=(--root "${{ inputs.root }}")
+        fi
+        if [ -n "${{ inputs.base-url }}" ]; then
+          COMMON_ARGS+=(--base-url "${{ inputs.base-url }}")
+        fi
+        if [ "${{ inputs.check-live-urls }}" = "true" ]; then
+          COMMON_ARGS+=(--check-live-urls)
+        fi
+        if [ "${{ inputs.fix }}" = "true" ]; then
+          COMMON_ARGS+=(--fix --allow-build-dir)
+        fi
+
+        REPORT_FILE=$(mktemp)
+        set +e
+        python3 "${{ github.action_path }}/scripts/gsc_fix.py" "${COMMON_ARGS[@]}" --output json > "$REPORT_FILE"
+        EXIT_CODE=$?
+        set -e
+
+        {
+          echo "report_json<<GSC_REPORT_EOF"
+          cat "$REPORT_FILE"
+          echo ""
+          echo "GSC_REPORT_EOF"
+        } >> "$GITHUB_OUTPUT"
+
+        if [ "${{ inputs.output }}" = "json" ]; then
+          cat "$REPORT_FILE"
+        else
+          # Re-run in requested display format without re-mutating files
+          DISPLAY_ARGS=(--fail-on "${{ inputs.fail-on }}" --output "${{ inputs.output }}")
+          if [ -n "${{ inputs.root }}" ]; then
+            DISPLAY_ARGS+=(--root "${{ inputs.root }}")
+          fi
+          if [ -n "${{ inputs.base-url }}" ]; then
+            DISPLAY_ARGS+=(--base-url "${{ inputs.base-url }}")
+          fi
+          if [ "${{ inputs.check-live-urls }}" = "true" ]; then
+            DISPLAY_ARGS+=(--check-live-urls)
+          fi
+          python3 "${{ github.action_path }}/scripts/gsc_fix.py" "${DISPLAY_ARGS[@]}" || true
+        fi
+
+        rm -f "$REPORT_FILE"
+        exit "$EXIT_CODE"
