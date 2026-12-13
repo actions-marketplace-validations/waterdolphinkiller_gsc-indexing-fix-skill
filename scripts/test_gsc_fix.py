@@ -216,6 +216,15 @@ class TestGscIndexingFixV2(unittest.TestCase):
         self.assertIn("missing.xml", check["detail"])
         self.assertIn("broken.xml", check["detail"])
 
+        (root / "mixed.xml").write_text(
+            f'<urlset xmlns="{ns}"><url><loc>{base}/b</loc></url>'
+            '<url><loc>/relative</loc></url></urlset>', encoding="utf-8"
+        )
+        report, check = diagnose("mixed.xml", "ok.xml")
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("expanded 1", check["detail"])
+        self.assertEqual(report["all_urls"], [f"{base}/b", "/relative", f"{base}/a"])
+
         with patch.object(sitemap_doctor, "MAX_CHILD_SITEMAPS", 1):
             report, check = diagnose("ok.xml", "missing.xml")
         self.assertEqual(check["status"], "WARN")

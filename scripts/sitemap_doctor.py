@@ -505,11 +505,12 @@ def diagnose_sitemap_bytes(
                     )
                 else:
                     break  # No local or live source to inspect.
+                # Keep parsed locations for coverage and pollution checks even on validation errors.
+                urls.extend(child_res["all_urls"])
                 if child_res["fail_count"]:
                     child_failures.append(child_loc)
-                    continue
-                expanded += 1
-                urls.extend(child_res["all_urls"])
+                else:
+                    expanded += 1
 
             unchecked = len(child_sitemaps) - expanded - len(child_failures)
             detail = f"Recursively expanded {expanded} child sitemap(s) -> {len(urls)} page URL(s)."
