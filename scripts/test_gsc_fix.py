@@ -223,6 +223,27 @@ class TestGscIndexingFixV2(unittest.TestCase):
         self.assertIn("1 unchecked", check["detail"])
         self.assertEqual(report["all_urls"], [f"{base}/a"])
 
+    def test_local_project_child_paths(self) -> None:
+        root = Path(self.tmp) / "project"
+        root.mkdir()
+        base = "https://example.org/repo"
+        ns = "http://www.sitemaps.org/schemas/sitemap/0.9"
+        for name in ("news map.xml", "a%20b.xml", "../outside.xml"):
+            (root / name).write_text(
+                f'<urlset xmlns="{ns}"><url><loc>{base}/post</loc></url></urlset>', encoding="utf-8"
+            )
+        names = ["news%20map.xml", "a%2520b.xml", "%2E%2E/outside.xml", "absent.xml"]
+        entries = "".join(f"<sitemap><loc>{base}/{name}</loc></sitemap>" for name in names)
+        index = root / "sitemap.xml"
+        index.write_text(f'<sitemapindex xmlns="{ns}">{entries}</sitemapindex>', encoding="utf-8")
+        report = sitemap_doctor.diagnose_local_sitemap(str(index), base + "/")
+        check = next(c for c in report["checks"] if c["code"] == "SITEMAP_INDEX_CHILDREN")
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("expanded 2", check["detail"])
+        self.assertIn("outside.xml", check["detail"])
+        self.assertIn("absent.xml", check["detail"])
+        self.assertEqual(report["url_count"], 2)
+
     def test_06_sitemap_same_day_lastmod_warning(self) -> None:
         entries = "".join(f"<url><loc>https://example.com/p{i}.html</loc><lastmod>2026-12-10</lastmod></url>" for i in range(6))
         xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</urlset>'.encode("utf-8")

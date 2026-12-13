@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 MAX_SITEMAP_BYTES = 50 * 1024 * 1024  # 50 MB uncompressed limit
@@ -470,22 +471,26 @@ def diagnose_sitemap_bytes(
         if recurse_index and child_sitemaps:
             child_failures: List[str] = []
             expanded = 0
+            local_root = Path(local_dir).resolve() if local_dir is not None else None
+            prefix = urllib.parse.urlsplit(expected_base_url or "").path.rstrip("/")
             for child_loc in child_sitemaps[:MAX_CHILD_SITEMAPS]:
-                if local_dir is not None:
-                    child_path = urllib.parse.urlparse(child_loc).path
-                    prefix = urllib.parse.urlparse(expected_base_url or "").path.rstrip("/")
+                if local_root is not None:
+                    child_path = urllib.parse.urlsplit(child_loc).path
                     if prefix and child_path.startswith(prefix + "/"):
                         child_path = child_path[len(prefix):]
-                    cand = os.path.join(local_dir, child_path.lstrip("/"))
+                    relative = Path(urllib.parse.unquote(child_path.lstrip("/")))
                     try:
-                        with open(cand, "rb") as cf:
-                            c_raw = cf.read()
-                    except OSError:
+                        if relative.anchor:
+                            raise ValueError("Expected a relative path")
+                        cand = (local_root / relative).resolve()
+                        cand.relative_to(local_root)
+                        c_raw = cand.read_bytes()
+                    except (OSError, ValueError, RuntimeError):
                         child_failures.append(f"{child_loc} (missing or unreadable)")
                         continue
                     child_res = diagnose_sitemap_bytes(
                         c_raw,
-                        source_label=cand,
+                        source_label=str(cand),
                         expected_base_url=expected_base_url,
                         recurse_index=False,
                     )
