@@ -463,22 +463,26 @@ def diagnose_sitemap_bytes(
         child_sitemaps = list(direct_locs)
         if recurse_index and child_sitemaps:
             child_failures: List[str] = []
+            expanded = 0
             for child_loc in child_sitemaps[:MAX_CHILD_SITEMAPS]:
-                child_res = None
-                if local_dir:
-                    child_path_rel = urllib.parse.urlparse(child_loc).path.lstrip("/")
-                    cand = os.path.join(local_dir, child_path_rel)
-                    if not os.path.isfile(cand):
-                        cand = os.path.join(local_dir, os.path.basename(child_path_rel))
-                    if os.path.isfile(cand):
+                if local_dir is not None:
+                    child_path = urllib.parse.urlparse(child_loc).path
+                    prefix = urllib.parse.urlparse(expected_base_url or "").path.rstrip("/")
+                    if prefix and child_path.startswith(prefix + "/"):
+                        child_path = child_path[len(prefix):]
+                    cand = os.path.join(local_dir, child_path.lstrip("/"))
+                    try:
                         with open(cand, "rb") as cf:
                             c_raw = cf.read()
-                        child_res = diagnose_sitemap_bytes(
-                            c_raw,
-                            source_label=cand,
-                            expected_base_url=expected_base_url,
-                            recurse_index=False,
-                        )
+                    except OSError:
+                        child_failures.append(f"{child_loc} (missing or unreadable)")
+                        continue
+                    child_res = diagnose_sitemap_bytes(
+                        c_raw,
+                        source_label=cand,
+                        expected_base_url=expected_base_url,
+                        recurse_index=False,
+                    )
                 elif http_meta is not None:
                     c_raw, c_meta = fetch_live_url(child_loc, timeout=8)
                     child_res = diagnose_sitemap_bytes(
@@ -488,29 +492,29 @@ def diagnose_sitemap_bytes(
                         http_meta=c_meta,
                         recurse_index=False,
                     )
-                if child_res:
-                    urls.extend(child_res.get("all_urls", []))
-                    if child_res.get("fail_count", 0) > 0:
-                        child_failures.append(child_loc)
+                else:
+                    break  # No local or live source to inspect.
+                if child_res["fail_count"]:
+                    child_failures.append(child_loc)
+                    continue
+                expanded += 1
+                urls.extend(child_res["all_urls"])
+
+            unchecked = len(child_sitemaps) - expanded - len(child_failures)
+            detail = f"Recursively expanded {expanded} child sitemap(s) -> {len(urls)} page URL(s)."
+            if unchecked:
+                detail += f" {unchecked} unchecked."
             if child_failures:
-                checks.append(
-                    CheckResult(
-                        "SITEMAP_INDEX_CHILDREN",
-                        "FAIL",
-                        "Child Sitemap Recursion",
-                        f"{len(child_failures)} child sitemap(s) failed validation: {child_failures[:3]}",
-                        "Fix broken child sitemap XML files referenced in your <sitemapindex>.",
-                    )
+                detail += f" {len(child_failures)} failed validation: {child_failures[:3]}"
+            checks.append(
+                CheckResult(
+                    "SITEMAP_INDEX_CHILDREN",
+                    "FAIL" if child_failures else "WARN" if unchecked else "PASS",
+                    "Child Sitemap Recursion",
+                    detail,
+                    "Check missing or invalid child sitemaps." if child_failures else "",
                 )
-            else:
-                checks.append(
-                    CheckResult(
-                        "SITEMAP_INDEX_CHILDREN",
-                        "PASS",
-                        "Child Sitemap Recursion",
-                        f"Recursively expanded {min(len(child_sitemaps), MAX_CHILD_SITEMAPS)} child sitemap(s) -> {len(urls)} page URL(s).",
-                    )
-                )
+            )
     else:
         urls = list(direct_locs)
 

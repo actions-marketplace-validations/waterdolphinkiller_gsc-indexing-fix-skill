@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
@@ -183,6 +185,43 @@ class TestGscIndexingFixV2(unittest.TestCase):
         self.assertTrue(res["is_sitemap_index"])
         self.assertEqual(res["url_count"], 2)
         self.assertIn("https://example.com/a.html", res["all_urls"])
+
+    def test_missing_local_child(self) -> None:
+        root = Path(self.tmp)
+        index = root / "sitemap.xml"
+        base = "https://example.org"
+        ns = "http://www.sitemaps.org/schemas/sitemap/0.9"
+
+        def diagnose(*names):
+            entries = "".join(f"<sitemap><loc>{base}/{name}</loc></sitemap>" for name in names)
+            index.write_text(f'<sitemapindex xmlns="{ns}">{entries}</sitemapindex>', encoding="utf-8")
+            report = sitemap_doctor.diagnose_local_sitemap(str(index), base)
+            check = next(c for c in report["checks"] if c["code"] == "SITEMAP_INDEX_CHILDREN")
+            return report, check
+
+        report, check = diagnose("missing.xml")
+        self.assertGreaterEqual(report["fail_count"], 1)
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("missing.xml", check["detail"])
+        self.assertIn("expanded 0", check["detail"])
+
+        (root / "ok.xml").write_text(
+            f'<urlset xmlns="{ns}"><url><loc>{base}/a</loc></url></urlset>', encoding="utf-8"
+        )
+        (root / "broken.xml").write_text("<urlset>", encoding="utf-8")
+        report, check = diagnose("ok.xml", "missing.xml", "broken.xml")
+        self.assertEqual(report["all_urls"], [f"{base}/a"])
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("expanded 1", check["detail"])
+        self.assertIn("missing.xml", check["detail"])
+        self.assertIn("broken.xml", check["detail"])
+
+        with patch.object(sitemap_doctor, "MAX_CHILD_SITEMAPS", 1):
+            report, check = diagnose("ok.xml", "missing.xml")
+        self.assertEqual(check["status"], "WARN")
+        self.assertIn("expanded 1", check["detail"])
+        self.assertIn("1 unchecked", check["detail"])
+        self.assertEqual(report["all_urls"], [f"{base}/a"])
 
     def test_06_sitemap_same_day_lastmod_warning(self) -> None:
         entries = "".join(f"<url><loc>https://example.com/p{i}.html</loc><lastmod>2026-12-10</lastmod></url>" for i in range(6))
